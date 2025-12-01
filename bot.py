@@ -7,7 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 import os
 
-API_TOKEN = "YOUR_BOT_TOKEN"
+API_TOKEN = "7783967100:AAGatITLDAxlriKFAqE7vbZmOv5uIGeO_U4"
 
 bot = Bot(token=API_TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
@@ -180,3 +180,4 @@ async def find_barcode(message: types.Message, state: FSMContext):
 if __name__ == "__main__":
     import asyncio
     asyncio.run(dp.start_polling(bot))
+
