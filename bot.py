@@ -1,207 +1,182 @@
-import os
+import sqlite3
 from aiogram import Bot, Dispatcher, types, F
-from aiogram.filters import CommandStart, StateFilter
-from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import KeyboardButton, ReplyKeyboardMarkup, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.filters import Command
+from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.context import FSMContext
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-from aiogram import Router
+from aiogram.fsm.state import State, StatesGroup
+import os
 
-from db import init_db, add_product, get_all_products, find_product, delete_product
+API_TOKEN = "YOUR_BOT_TOKEN"
 
-TOKEN = "7783967100:AAGatITLDAxlriKFAqE7vbZmOv5uIGeO_U4"  # TOKENNI SHUYERGA QO'YASIZ
+bot = Bot(token=API_TOKEN)
+dp = Dispatcher(storage=MemoryStorage())
 
-bot = Bot(token=TOKEN)
-dp = Dispatcher()
+# --- Database ---
+DB_FILE = "products.db"
+conn = sqlite3.connect(DB_FILE)
+cur = conn.cursor()
+cur.execute("""
+CREATE TABLE IF NOT EXISTS products(
+    barcode TEXT PRIMARY KEY,
+    photo TEXT,
+    weight TEXT,
+    address TEXT,
+    client TEXT,
+    product_name TEXT,
+    client_phone TEXT,
+    telegram_username TEXT
+)
+""")
+conn.commit()
 
-# ------ STATES ------
+# --- FSM for Add ---
 class AddProduct(StatesGroup):
     barcode = State()
+    photo = State()
+    weight = State()
+    address = State()
+    client = State()
     product_name = State()
-    client_name = State()
     client_phone = State()
     telegram_username = State()
-    kg = State()
-    address = State()
-    photo = State()
 
-class FindProduct(StatesGroup):
-    barcode = State()
+# --- Main Menu ---
+menu_kb = ReplyKeyboardMarkup(
+    keyboard=[
+        [KeyboardButton("Add"), KeyboardButton("Show All"), KeyboardButton("Find")]
+    ],
+    resize_keyboard=True
+)
 
+@dp.message(Command("start"))
+async def cmd_start(message: types.Message):
+    await message.answer("Welcome! Choose an option:", reply_markup=menu_kb)
 
-# ------ START ------
-@dp.message(CommandStart())
-async def start(message: types.Message):
-    kb = [
-        [types.KeyboardButton(text="➕ Add")],
-        [types.KeyboardButton(text="📃 Show All")],
-        [types.KeyboardButton(text="🔍 Find")]
-    ]
-    keyboard = types.ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
-
-    await message.answer("📦 Product Management Bot!", reply_markup=keyboard)
-
-
-# ------ ADD ------
-@dp.message(F.text == "➕ Add")
+# --- Add Flow ---
+@dp.message(F.text == "Add")
 async def add_start(message: types.Message, state: FSMContext):
-    await message.answer("Shtrix kodni kiriting:")
+    await message.answer("Enter barcode:")
     await state.set_state(AddProduct.barcode)
-
 
 @dp.message(AddProduct.barcode)
 async def add_barcode(message: types.Message, state: FSMContext):
     await state.update_data(barcode=message.text)
-    await message.answer("Mahsulot nomini kiriting:")
-    await state.set_state(AddProduct.product_name)
+    await message.answer("Send photo (file_id or url):")
+    await state.set_state(AddProduct.photo)
 
+@dp.message(AddProduct.photo)
+async def add_photo(message: types.Message, state: FSMContext):
+    photo_id = message.photo[-1].file_id if message.photo else message.text
+    await state.update_data(photo=photo_id)
+    await message.answer("Enter weight:")
+    await state.set_state(AddProduct.weight)
 
-@dp.message(AddProduct.product_name)
-async def add_pname(message: types.Message, state: FSMContext):
-    await state.update_data(product_name=message.text)
-    await message.answer("Mijoz ism-familyasini kiriting:")
-    await state.set_state(AddProduct.client_name)
-
-
-@dp.message(AddProduct.client_name)
-async def add_clientname(message: types.Message, state: FSMContext):
-    await state.update_data(client_name=message.text)
-    await message.answer("Mijoz telefon raqamini kiriting:")
-    await state.set_state(AddProduct.client_phone)
-
-
-@dp.message(AddProduct.client_phone)
-async def add_phone(message: types.Message, state: FSMContext):
-    await state.update_data(client_phone=message.text)
-    await message.answer("Mijozning telegram usernameni kiriting (masalan: @javlonbekh):")
-    await state.set_state(AddProduct.telegram_username)
-
-
-@dp.message(AddProduct.telegram_username)
-async def add_tg(message: types.Message, state: FSMContext):
-    await state.update_data(telegram_username=message.text)
-    await message.answer("Mahsulot og'irligini (kg) kiriting:")
-    await state.set_state(AddProduct.kg)
-
-
-@dp.message(AddProduct.kg)
-async def add_kg(message: types.Message, state: FSMContext):
-    await state.update_data(kg=message.text)
-    await message.answer("Mahsulot yuboriladigan manzilni kiriting:")
+@dp.message(AddProduct.weight)
+async def add_weight(message: types.Message, state: FSMContext):
+    await state.update_data(weight=message.text)
+    await message.answer("Enter address:")
     await state.set_state(AddProduct.address)
-
 
 @dp.message(AddProduct.address)
 async def add_address(message: types.Message, state: FSMContext):
     await state.update_data(address=message.text)
-    await message.answer("Mahsulot rasmini yuboring:")
-    await state.set_state(AddProduct.photo)
+    await message.answer("Enter client name:")
+    await state.set_state(AddProduct.client)
 
+@dp.message(AddProduct.client)
+async def add_client(message: types.Message, state: FSMContext):
+    await state.update_data(client=message.text)
+    await message.answer("Enter product name:")
+    await state.set_state(AddProduct.product_name)
 
-@dp.message(AddProduct.photo, F.photo)
-async def add_photo(message: types.Message, state: FSMContext):
+@dp.message(AddProduct.product_name)
+async def add_product_name(message: types.Message, state: FSMContext):
+    await state.update_data(product_name=message.text)
+    await message.answer("Enter client phone:")
+    await state.set_state(AddProduct.client_phone)
+
+@dp.message(AddProduct.client_phone)
+async def add_client_phone(message: types.Message, state: FSMContext):
+    await state.update_data(client_phone=message.text)
+    await message.answer("Enter telegram username:")
+    await state.set_state(AddProduct.telegram_username)
+
+@dp.message(AddProduct.telegram_username)
+async def add_telegram(message: types.Message, state: FSMContext):
     data = await state.get_data()
-
-    photo = message.photo[-1]
-    file_path = f"photos/{data['barcode']}.jpg"
-    os.makedirs("photos", exist_ok=True)
-    await bot.download(photo, destination=file_path)
-
-    add_product((
-        data["barcode"],
-        data["product_name"],
-        data["client_name"],
-        data["client_phone"],
-        data["telegram_username"],
-        data["kg"],
-        data["address"],
-        file_path
+    cur.execute("""
+        INSERT OR REPLACE INTO products
+        (barcode, photo, weight, address, client, product_name, client_phone, telegram_username)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        data["barcode"], data["photo"], data["weight"], data["address"],
+        data["client"], data["product_name"], data["client_phone"], data["telegram_username"]
     ))
-
+    conn.commit()
+    await message.answer("Product added successfully!")
     await state.clear()
-    await message.answer("✅ Mahsulot muvaffaqiyatli qo‘shildi!")
-
-
-# ------ SHOW ALL ------
-@dp.message(F.text == "📃 Show All")
+    
+# --- Show All ---
+@dp.message(F.text == "Show All")
 async def show_all(message: types.Message):
-    products = get_all_products()
-
-    if not products:
-        await message.answer("❌ Hali mahsulotlar yo‘q.")
+    cur.execute("SELECT * FROM products")
+    rows = cur.fetchall()
+    if not rows:
+        await message.answer("No products found.")
         return
+    for row in rows:
+        barcode, photo, weight, address, client, product_name, client_phone, telegram_username = row
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton("Delete", callback_data=f"delete|{barcode}")]
+        ])
+        text = f"""
+📦 Product: {product_name}
+🆔 Barcode: {barcode}
+👤 Client: {client}
+📞 Phone: {client_phone}
+💬 Telegram: {telegram_username}
+⚖ Weight: {weight}
+🏠 Address: {address}
+"""
+        await message.answer_photo(photo=photo, caption=text, reply_markup=kb)
 
-    for p in products:
-        pid, barcode, pname, cname, phone, tuser, kg, addr, photo = p
+# --- Delete ---
+@dp.callback_query(F.data.startswith("delete|"))
+async def delete_product(call: types.CallbackQuery):
+    barcode = call.data.split("|")[1]
+    cur.execute("DELETE FROM products WHERE barcode=?", (barcode,))
+    conn.commit()
+    await call.message.edit_caption(f"{call.message.caption}\n\n❌ Deleted.")
+    await call.answer("Deleted!")
 
-        caption = (
-            f"ID: {pid}\n"
-            f"Shtrix: {barcode}\n"
-            f"Mahsulot: {pname}\n"
-            f"Mijoz: {cname}\n"
-            f"Tel: {phone}\n"
-            f"Telegram: {tuser}\n"
-            f"KG: {kg}\n"
-            f"Manzil: {addr}"
-        )
-
-        kb = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [InlineKeyboardButton(text="🗑 DELETE", callback_data=f"del_{pid}")]
-            ]
-        )
-
-        await message.answer_photo(
-            types.FSInputFile(photo),
-            caption=caption,
-            reply_markup=kb,
-            parse_mode=None
-        )
-
-
-# ------ DELETE ------
-@dp.callback_query(F.data.startswith("del_"))
-async def del_item(callback: types.CallbackQuery):
-    pid = callback.data.split("_")[1]
-    delete_product(pid)
-    await callback.message.delete()
-    await callback.answer("🗑 O‘chirildi!")
-
-
-# ------ FIND ------
-@dp.message(F.text == "🔍 Find")
+# --- Find ---
+@dp.message(F.text == "Find")
 async def find_start(message: types.Message, state: FSMContext):
-    await message.answer("Shtrix kodni kiriting:")
-    await state.set_state(FindProduct.barcode)
+    await message.answer("Enter barcode to find:")
+    await state.set_state("find_barcode")
 
-
-@dp.message(FindProduct.barcode)
-async def find_do(message: types.Message, state: FSMContext):
-    barcode = message.text
+@dp.message(F.state == "find_barcode")
+async def find_barcode(message: types.Message, state: FSMContext):
+    cur.execute("SELECT * FROM products WHERE barcode=?", (message.text,))
+    row = cur.fetchone()
+    if not row:
+        await message.answer("Product not found.")
+        await state.clear()
+        return
+    barcode, photo, weight, address, client, product_name, client_phone, telegram_username = row
+    text = f"""
+📦 Product: {product_name}
+🆔 Barcode: {barcode}
+👤 Client: {client}
+📞 Phone: {client_phone}
+💬 Telegram: {telegram_username}
+⚖ Weight: {weight}
+🏠 Address: {address}
+"""
+    await message.answer_photo(photo=row[1], caption=text)
     await state.clear()
 
-    p = find_product(barcode)
-
-    if not p:
-        await message.answer("❌ Bunday shtrix kod topilmadi!")
-        return
-
-    pid, barcode, pname, cname, phone, tuser, kg, addr, photo = p
-
-    caption = (
-        f"ID: {pid}\n"
-        f"Shtrix: {barcode}\n"
-        f"Mahsulot: {pname}\n"
-        f"Mijoz: {cname}\n"
-        f"Tel: {phone}\n"
-        f"Telegram: {tuser}\n"
-        f"KG: {kg}\n"
-        f"Manzil: {addr}"
-    )
-
-    await message.answer_photo(types.FSInputFile(photo), caption=caption, parse_mode=None)
-
-
-# ------ START BOT ------
 if __name__ == "__main__":
-    init_db()
-    dp.run_polling(bot)
+    import asyncio
+    asyncio.run(dp.start_polling(bot))
